@@ -3,8 +3,9 @@
    Auto Backup rules for Android 8.0–11 (API 26–30).
    Lightweight UI preferences (DataStore) remain eligible for restore, while all document-derived
    private data is excluded:
-   - Room database (prism_docs.db + WAL/SHM): document index, FTS4 search index, bookmarks,
-     reading state, and vector annotations.
+   - Room database (prism_docs.db + WAL/SHM): document metadata index, collections, tags,
+     recycle bin metadata, reading state, bookmarks, vector annotations, and any future search
+     index tables stored in the database.
    - App-private SAF recycle-bin vault (files/prism_saf_trash).
    - Any external app files.
    Note: Thumbnail cache (cacheDir/prism_thumbs), PDF text cache (cacheDir/prism_pdf_text), and

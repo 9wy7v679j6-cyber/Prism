@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
    Data extraction rules for Android 12+ (API 31+).
-   Excludes the Room database (document index, FTS4 search index, reading state, bookmarks, and
-   vector annotations), the SAF recycle-bin vault, and external files from both cloud backup and
-   device-to-device transfer. Thumbnail, PDF text, and ZIP preview caches live in getCacheDir()
-   and are never included by Android backup or transfer.
+   Excludes the Room database (document metadata index, collections, tags, reading state,
+   bookmarks, vector annotations, and any future search index tables), the SAF recycle-bin vault,
+   and external files from both cloud backup and device-to-device transfer. Thumbnail, PDF text,
+   and ZIP preview caches live in getCacheDir() and are never included by Android backup or
+   transfer.
 -->
 <data-extraction-rules>
     <cloud-backup>
