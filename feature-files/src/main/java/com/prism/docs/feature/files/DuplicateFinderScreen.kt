@@ -498,14 +498,19 @@ private fun DuplicateGroupCard(
       ) {
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "$sizeLabel each • Free $reclaimableLabel",
+            text =
+              stringResource(
+                R.string.dup_group_size_reclaimable_format,
+                sizeLabel,
+                reclaimableLabel,
+              ),
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
             color = colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
           Text(
-            text = "SHA-256 ${group.contentHash.take(12)}…",
+            text = stringResource(R.string.dup_group_sha256_format, group.contentHash.take(12)),
             style = MaterialTheme.typography.labelSmall,
             color = colorScheme.onSurfaceVariant,
           )
@@ -586,7 +591,12 @@ private fun DuplicateGroupCard(
               }
             }
             Text(
-              text = "${rememberFormattedByteSize(doc.sizeBytes)} • $modified",
+              text =
+                stringResource(
+                  R.string.dup_item_meta_format,
+                  rememberFormattedByteSize(doc.sizeBytes),
+                  modified,
+                ),
               style = MaterialTheme.typography.bodySmall,
               color = colorScheme.onSurfaceVariant,
               maxLines = 1,

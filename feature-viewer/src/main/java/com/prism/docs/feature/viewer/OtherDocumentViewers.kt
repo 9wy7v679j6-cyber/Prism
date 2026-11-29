@@ -318,7 +318,7 @@ internal fun TextCodeDocumentViewer(
         )
       }
       Text(
-        text = "${fontSizeSp.toInt()}sp",
+        text = stringResource(R.string.viewer_font_size_sp_format, fontSizeSp.toInt()),
         style = MaterialTheme.typography.labelMedium,
         color = subtleColor,
       )
@@ -338,8 +338,9 @@ internal fun TextCodeDocumentViewer(
     }
 
     if (isTruncated) {
+      val loadedKbText = stringResource(R.string.viewer_kb_format, loadedBytes / 1024)
       Text(
-        text = stringResource(R.string.viewer_text_truncated_notice, "${loadedBytes / 1024} KB"),
+        text = stringResource(R.string.viewer_text_truncated_notice, loadedKbText),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -428,7 +429,7 @@ internal fun TextCodeDocumentViewer(
               horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
               Text(
-                text = "${lineIdx + 1}",
+                text = stringResource(R.string.viewer_number_format, lineIdx + 1),
                 style = MaterialTheme.typography.bodySmall.copy(
                   fontFamily = FontFamily.Monospace,
                   fontSize = (fontSizeSp - 2f).coerceAtLeast(10f).sp,

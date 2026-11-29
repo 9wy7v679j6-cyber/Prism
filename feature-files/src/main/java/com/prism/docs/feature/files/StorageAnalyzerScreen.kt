@@ -177,14 +177,18 @@ private fun StorageRingBucket.iconVector(): ImageVector =
     StorageRingBucket.OTHER -> Icons.AutoMirrored.Rounded.InsertDriveFile
   }
 
-private fun formatReadableStoragePath(rawPath: String): String {
+private fun formatReadableStoragePath(
+  rawPath: String,
+  internalStorageLabel: String,
+  internalPrefixFormatter: (String) -> String,
+): String {
   val trimmed = rawPath.trimEnd('/')
-  if (trimmed.isBlank()) return "Internal Storage"
+  if (trimmed.isBlank()) return internalStorageLabel
   val cleaned =
     when {
-      trimmed == "/storage/emulated/0" -> "Internal Storage"
+      trimmed == "/storage/emulated/0" -> internalStorageLabel
       trimmed.startsWith("/storage/emulated/0/") ->
-        "Internal / " + trimmed.removePrefix("/storage/emulated/0/")
+        internalPrefixFormatter(trimmed.removePrefix("/storage/emulated/0/"))
       trimmed.startsWith("/storage/") -> trimmed.removePrefix("/storage/")
       else -> trimmed
     }
@@ -823,7 +827,7 @@ private fun CategoryBreakdownSliceRow(
     if (segment.totalBytes > 0L && pctInt == 0) {
       stringResource(R.string.analyzer_less_than_one_pct)
     } else {
-      "$pctInt%"
+      stringResource(R.string.analyzer_percent_format, pctInt)
     }
   val countFormatted = remember(segment.itemCount) { formatFileCount(segment.itemCount) }
   val cd = stringResource(R.string.analyzer_segment_cd, label, sizeText)
@@ -963,11 +967,20 @@ private fun FolderStatSliceRow(
 ) {
   val colorScheme = MaterialTheme.colorScheme
   val tokens = LocalPrismVisualTokens.current
+  val internalStorageLabel = stringResource(R.string.storage_internal_label)
+  val internalPrefixTemplate = stringResource(R.string.storage_internal_prefix, "%s")
   val folderName =
-    remember(folder.parentPath) {
-      folder.parentPath.trimEnd('/').substringAfterLast('/').ifBlank { "Internal Storage" }
+    remember(folder.parentPath, internalStorageLabel) {
+      folder.parentPath.trimEnd('/').substringAfterLast('/').ifBlank { internalStorageLabel }
     }
-  val readablePath = remember(folder.parentPath) { formatReadableStoragePath(folder.parentPath) }
+  val readablePath =
+    remember(folder.parentPath, internalStorageLabel, internalPrefixTemplate) {
+      formatReadableStoragePath(
+        rawPath = folder.parentPath,
+        internalStorageLabel = internalStorageLabel,
+        internalPrefixFormatter = { rel -> String.format(internalPrefixTemplate, rel) },
+      )
+    }
   val sizeText = rememberFormattedByteSize(folder.totalBytes)
   val progress = (folder.totalBytes.toFloat() / maxFolderBytes.toFloat()).coerceIn(0.05f, 1f)
   val trackColor =
@@ -1094,8 +1107,16 @@ private fun LargestFileSliceRow(
       resolveFileTypeBadge(document.displayName, document.resolvedCategory())
     }
   val sizeText = rememberFormattedByteSize(document.sizeBytes)
+  val internalStorageLabel = stringResource(R.string.storage_internal_label)
+  val internalPrefixTemplate = stringResource(R.string.storage_internal_prefix, "%s")
   val readableParent =
-    remember(document.parentPath) { formatReadableStoragePath(document.parentPath) }
+    remember(document.parentPath, internalStorageLabel, internalPrefixTemplate) {
+      formatReadableStoragePath(
+        rawPath = document.parentPath,
+        internalStorageLabel = internalStorageLabel,
+        internalPrefixFormatter = { rel -> String.format(internalPrefixTemplate, rel) },
+      )
+    }
 
   ConnectedGlassCardSlice(
     isFirst = isFirst,
@@ -1133,7 +1154,7 @@ private fun LargestFileSliceRow(
                   .padding(horizontal = 5.dp, vertical = 1.dp),
             ) {
               Text(
-                text = "#$rank",
+                text = stringResource(R.string.analyzer_rank_format, rank),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = colorScheme.onPrimary,
               )

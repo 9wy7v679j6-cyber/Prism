@@ -278,7 +278,7 @@ fun SearchScreen(
         add(
           QuickFilterPill(
             tagSuffix = "tag_${tag.id}",
-            label = "#${tag.name}",
+            label = stringResource(R.string.search_tag_format, tag.name),
             selected = uiState.selectedTagId == tag.id,
             icon = null,
             onClick = { viewModel.selectTagFilter(tag.id) },
@@ -492,8 +492,11 @@ fun SearchScreen(
             GlassToolbarAction(
               icon = Icons.Rounded.SortByAlpha,
               contentDescription =
-                if (uiState.sortField == FileSortField.NAME) "Sorted by name"
-                else "Sorted by date",
+                if (uiState.sortField == FileSortField.NAME) {
+                  stringResource(R.string.search_sorted_by_name_cd)
+                } else {
+                  stringResource(R.string.search_sorted_by_date_cd)
+                },
               testTag = "search_sort_toggle_button",
               active = uiState.sortField == FileSortField.NAME,
               onClick = { viewModel.toggleSortField() },

@@ -317,7 +317,7 @@ internal fun PptxDocumentViewer(
                       .padding(horizontal = 5.dp, vertical = 1.dp),
                 ) {
                   Text(
-                    text = "${idx + 1}",
+                    text = stringResource(R.string.viewer_number_format, idx + 1),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
                     color = if (isActive) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
                   )
@@ -416,9 +416,10 @@ private fun PptxSlideCanvasCard(
 
       when (el) {
         is PptxElement.ImageBox -> {
+          val defaultSlideImgCd = stringResource(R.string.viewer_pptx_slide_image_cd)
           Image(
             bitmap = el.bitmap.asImageBitmap(),
-            contentDescription = if (isThumbnail) null else el.description.ifBlank { "Slide image" },
+            contentDescription = if (isThumbnail) null else el.description.ifBlank { defaultSlideImgCd },
             contentScale = ContentScale.Fit,
             filterQuality = FilterQuality.High,
             modifier = elMod,

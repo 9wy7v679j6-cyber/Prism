@@ -344,7 +344,7 @@ private fun RecycleBinItemRow(
           }
         }
         Text(
-          text = "$formattedSize • ${entry.originalPath}",
+          text = stringResource(R.string.recycle_item_meta_format, formattedSize, entry.originalPath),
           style = MaterialTheme.typography.bodySmall,
           color = colorScheme.onSurfaceVariant,
           maxLines = 1,

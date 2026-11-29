@@ -265,7 +265,7 @@ internal fun XlsxDocumentViewer(
           }
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = cell.displayValue.ifEmpty { "—" },
+              text = cell.displayValue.ifEmpty { stringResource(R.string.viewer_empty_dash) },
               style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
               color = colorScheme.onSurface,
               maxLines = 2,
@@ -273,7 +273,11 @@ internal fun XlsxDocumentViewer(
             )
             if (!cell.formula.isNullOrBlank()) {
               Text(
-                text = stringResource(R.string.viewer_xlsx_formula_prefix, "=${cell.formula}"),
+                text =
+                  stringResource(
+                    R.string.viewer_xlsx_formula_prefix,
+                    stringResource(R.string.viewer_xlsx_formula_value_format, cell.formula),
+                  ),
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                 color = colorScheme.primary,
                 maxLines = 1,
@@ -315,7 +319,7 @@ internal fun XlsxDocumentViewer(
         contentAlignment = Alignment.Center,
       ) {
         Text(
-          text = "#",
+          text = stringResource(R.string.viewer_xlsx_row_header_symbol),
           style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
           color = ink.copy(alpha = 0.6f),
         )
@@ -424,7 +428,7 @@ private fun SpreadsheetDataRow(
       contentAlignment = Alignment.Center,
     ) {
       Text(
-        text = "$rowNumber",
+        text = stringResource(R.string.viewer_number_format, rowNumber),
         style = MaterialTheme.typography.labelSmall.copy(
           fontFamily = FontFamily.Monospace,
           fontWeight = if (isFrozenHeader) FontWeight.Bold else FontWeight.Medium,

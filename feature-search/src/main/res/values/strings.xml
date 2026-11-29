@@ -29,4 +29,6 @@
     </plurals>
     <string name="search_tag_format">#%1$s</string>
     <string name="search_row_meta_format">%1$s • %2$s</string>
+    <string name="search_sorted_by_name_cd">Sorted by name</string>
+    <string name="search_sorted_by_date_cd">Sorted by date</string>
 </resources>

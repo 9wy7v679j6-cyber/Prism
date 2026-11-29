@@ -513,7 +513,7 @@ internal fun Media3DocumentViewer(
                 contentAlignment = Alignment.Center,
               ) {
                 Text(
-                  text = "${speeds[speedIndex]}x",
+                  text = stringResource(R.string.viewer_media_speed_format, speeds[speedIndex].toString()),
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                   color = colorScheme.primary,
                 )

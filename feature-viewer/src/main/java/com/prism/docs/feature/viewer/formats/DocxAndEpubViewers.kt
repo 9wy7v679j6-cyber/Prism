@@ -325,7 +325,7 @@ internal fun DocxDocumentViewer(
               onDismiss = { bannerDismissed = true },
             )
             ReaderFontSizeToolbar(
-              label = "DOCX",
+              label = stringResource(R.string.viewer_docx_toolbar_label),
               fontSizeSp = fontSizeSp,
               onDelta = onFontSizeDelta,
             )
@@ -492,9 +492,10 @@ internal fun DocxDocumentViewer(
                   val ratio =
                     (block.bitmap.width.toFloat() / block.bitmap.height.toFloat().coerceAtLeast(1f))
                       .coerceIn(0.4f, 3.0f)
+                  val defaultDocxImageCd = stringResource(R.string.viewer_docx_embedded_image_cd)
                   Image(
                     bitmap = block.bitmap.asImageBitmap(),
-                    contentDescription = block.description.ifBlank { "Embedded document image" },
+                    contentDescription = block.description.ifBlank { defaultDocxImageCd },
                     contentScale = ContentScale.Fit,
                     filterQuality = FilterQuality.High,
                     modifier =
@@ -791,9 +792,10 @@ internal fun EpubDocumentViewer(
                   val ratio =
                     (block.bitmap.width.toFloat() / block.bitmap.height.toFloat().coerceAtLeast(1f))
                       .coerceIn(0.4f, 3.0f)
+                  val defaultEpubImageCd = stringResource(R.string.viewer_epub_image_cd)
                   Image(
                     bitmap = block.bitmap.asImageBitmap(),
-                    contentDescription = block.altText.ifBlank { "Chapter illustration" },
+                    contentDescription = block.altText.ifBlank { defaultEpubImageCd },
                     contentScale = ContentScale.Fit,
                     filterQuality = FilterQuality.High,
                     modifier =
@@ -835,7 +837,7 @@ internal fun EpubDocumentViewer(
                 }
               }
               Text(
-                text = "${safeChapterIdx + 1} / ${book.chapters.size}",
+                text = stringResource(R.string.viewer_page_compact_format, safeChapterIdx + 1, book.chapters.size),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = colorScheme.onSurfaceVariant,
               )
@@ -902,7 +904,7 @@ private fun ReaderFontSizeToolbar(
         )
       }
       Text(
-        text = "${fontSizeSp.toInt()}sp",
+        text = stringResource(R.string.viewer_font_size_sp_format, fontSizeSp.toInt()),
         style = MaterialTheme.typography.labelMedium,
         color = colorScheme.onSurfaceVariant,
       )

@@ -461,7 +461,7 @@ fun MultiSelectBatchBar(
         Icon(imageVector = Icons.Rounded.Close, contentDescription = stringResource(R.string.batch_clear_cd))
       }
       Text(
-        text = "$selectedCount",
+        text = stringResource(R.string.batch_selected_count_format, selectedCount),
         style = MaterialTheme.typography.titleSmall,
         color = colorScheme.primary,
       )

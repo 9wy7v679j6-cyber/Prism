@@ -208,7 +208,7 @@ fun CollectionDetailScreen(
                   overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                  text = "$docCountText • $bytesText",
+                  text = stringResource(R.string.collection_detail_meta_format, docCountText, bytesText),
                   style = MaterialTheme.typography.bodyMedium,
                   color = colorScheme.onSurfaceVariant,
                 )

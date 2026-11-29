@@ -387,4 +387,16 @@
         <item quantity="other">%d matches</item>
     </plurals>
     <string name="bottom_search_clear_all">Clear</string>
+
+    <!-- Additional formatted display labels -->
+    <string name="collection_detail_meta_format">%1$s • %2$s</string>
+    <string name="dup_group_size_reclaimable_format">%1$s each • Free %2$s</string>
+    <string name="dup_group_sha256_format">SHA-256 %1$s…</string>
+    <string name="dup_item_meta_format">%1$s • %2$s</string>
+    <string name="recycle_item_meta_format">%1$s • %2$s</string>
+    <string name="storage_internal_label">Internal Storage</string>
+    <string name="storage_internal_prefix">Internal / %1$s</string>
+    <string name="analyzer_percent_format">%1$d%%</string>
+    <string name="analyzer_rank_format">#%1$d</string>
+    <string name="batch_selected_count_format">%1$d</string>
 </resources>
