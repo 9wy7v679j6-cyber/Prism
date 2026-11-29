@@ -255,6 +255,40 @@ object PrismMigrations {
       }
     }
 
+  /**
+   * Upgrades v5 schema to v6 for per-page vector annotation sidecar storage (`document_annotations`).
+   * Original document files are never modified; all strokes, snapped highlights, shapes, signatures,
+   * and text notes persist keyed by `(uriString, pageIndex)`.
+   */
+  val MIGRATION_5_6: Migration =
+    object : Migration(5, 6) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `document_annotations` (
+            `id` TEXT NOT NULL,
+            `uriString` TEXT NOT NULL,
+            `pageIndex` INTEGER NOT NULL,
+            `toolType` TEXT NOT NULL,
+            `colorArgb` INTEGER NOT NULL,
+            `strokeWidthNorm` REAL NOT NULL,
+            `opacity` REAL NOT NULL,
+            `payloadJson` TEXT NOT NULL,
+            `createdAtEpochMs` INTEGER NOT NULL,
+            `updatedAtEpochMs` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_document_annotations_uriString_pageIndex` ON `document_annotations` (`uriString`, `pageIndex`)"
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_document_annotations_uriString` ON `document_annotations` (`uriString`)"
+        )
+      }
+    }
+
   val ALL_MIGRATIONS: Array<Migration> =
-    arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 }

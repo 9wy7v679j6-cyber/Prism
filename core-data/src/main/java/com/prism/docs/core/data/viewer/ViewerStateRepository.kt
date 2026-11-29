@@ -1,5 +1,6 @@
 package com.prism.docs.core.data.viewer
 
+import com.prism.docs.core.data.db.DocumentAnnotationEntity
 import com.prism.docs.core.data.db.DocumentBookmarkEntity
 import com.prism.docs.core.data.db.DocumentReadingStateEntity
 import com.prism.docs.core.data.db.ViewerStateDao
@@ -66,5 +67,23 @@ constructor(
 
   suspend fun removeBookmarkById(id: Long) {
     viewerStateDao.deleteBookmarkById(id)
+  }
+
+  fun observeAnnotations(uriString: String): Flow<List<DocumentAnnotationEntity>> =
+    viewerStateDao.observeAnnotations(uriString)
+
+  suspend fun getAnnotations(uriString: String): List<DocumentAnnotationEntity> =
+    viewerStateDao.getAnnotations(uriString)
+
+  suspend fun saveAnnotation(entity: DocumentAnnotationEntity) {
+    viewerStateDao.upsertAnnotation(entity)
+  }
+
+  suspend fun deleteAnnotationById(id: String) {
+    viewerStateDao.deleteAnnotationById(id)
+  }
+
+  suspend fun clearPageAnnotations(uriString: String, pageIndex: Int) {
+    viewerStateDao.deleteAnnotationsForPage(uriString, pageIndex)
   }
 }

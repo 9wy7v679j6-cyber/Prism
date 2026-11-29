@@ -474,4 +474,23 @@ interface ViewerStateDao {
 
   @Query("DELETE FROM document_bookmarks WHERE id = :id")
   suspend fun deleteBookmarkById(id: Long)
+
+  @Query(
+    "SELECT * FROM document_annotations WHERE uriString = :uriString ORDER BY pageIndex ASC, createdAtEpochMs ASC"
+  )
+  fun observeAnnotations(uriString: String): Flow<List<DocumentAnnotationEntity>>
+
+  @Query(
+    "SELECT * FROM document_annotations WHERE uriString = :uriString ORDER BY pageIndex ASC, createdAtEpochMs ASC"
+  )
+  suspend fun getAnnotations(uriString: String): List<DocumentAnnotationEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAnnotation(annotation: DocumentAnnotationEntity)
+
+  @Query("DELETE FROM document_annotations WHERE id = :id")
+  suspend fun deleteAnnotationById(id: String)
+
+  @Query("DELETE FROM document_annotations WHERE uriString = :uriString AND pageIndex = :pageIndex")
+  suspend fun deleteAnnotationsForPage(uriString: String, pageIndex: Int)
 }

@@ -51,6 +51,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BorderColor
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Search
@@ -111,6 +112,14 @@ import androidx.compose.ui.unit.dp
 import com.prism.docs.core.ui.glass.LocalGlassMotion
 import com.prism.docs.core.ui.glass.rememberPrismHaptics
 import com.prism.docs.core.ui.theme.PrismDimens
+import com.prism.docs.feature.viewer.annotations.AnnotationHitTester
+import com.prism.docs.feature.viewer.annotations.AnnotationPalette
+import com.prism.docs.feature.viewer.annotations.AnnotationShapeKind
+import com.prism.docs.feature.viewer.annotations.AnnotationTool
+import com.prism.docs.feature.viewer.annotations.LiveAnnotationDraft
+import com.prism.docs.feature.viewer.annotations.NormPoint
+import com.prism.docs.feature.viewer.annotations.PageAnnotation
+import com.prism.docs.feature.viewer.annotations.drawPageAnnotations
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -251,6 +260,17 @@ internal fun PdfViewerCanvas(
   onSearchSelection: () -> Unit,
   onScannedOcrChipClick: () -> Unit,
   modifier: Modifier = Modifier,
+  annotationsByPage: Map<Int, List<PageAnnotation>> = emptyMap(),
+  activeAnnotationTool: AnnotationTool? = null,
+  selectedAnnotationColorArgb: Long = AnnotationPalette.Yellow.argb,
+  selectedShapeKind: AnnotationShapeKind = AnnotationShapeKind.RECTANGLE,
+  onCommitStroke: (Int, AnnotationTool, List<NormPoint>) -> Unit = { _, _, _ -> },
+  onCommitShape: (Int, AnnotationShapeKind, NormPoint, NormPoint) -> Unit = { _, _, _, _ -> },
+  onTapForTextNote: (Int, Float, Float) -> Unit = { _, _, _ -> },
+  onTapExistingTextNote: (PageAnnotation) -> Unit = {},
+  onTapForSignature: (Int, Float, Float) -> Unit = { _, _, _ -> },
+  onEraseAt: (Int, Float, Float) -> Unit = { _, _, _ -> },
+  onHighlightSelection: () -> Unit = {},
 ) {
   if (pageCount <= 0) return
 
@@ -590,9 +610,10 @@ internal fun PdfViewerCanvas(
           }
         }
         // Pass 2 (Main): handles smooth 1-finger pan + inertial fling + continuous vertical page overflow while zoomed
-        .pointerInput(pdfController, scrollMode) {
+        .pointerInput(pdfController, scrollMode, activeAnnotationTool) {
           awaitEachGesture {
             awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Main)
+            if (activeAnnotationTool != null) return@awaitEachGesture
             flingJob?.cancel()
             val velocityTracker = VelocityTracker()
             var totalDrag = Offset.Zero
@@ -700,7 +721,7 @@ internal fun PdfViewerCanvas(
     if (scrollMode == PdfScrollMode.CONTINUOUS) {
       LazyColumn(
         state = listState,
-        userScrollEnabled = !isZoomed && !isPinching,
+        userScrollEnabled = !isZoomed && !isPinching && activeAnnotationTool == null,
         contentPadding =
           PaddingValues(
             top = topContentPadding + 8.dp,
@@ -745,6 +766,11 @@ internal fun PdfViewerCanvas(
             currentGlobalMatchIndex = currentMatchIndex,
             matchPulseProgress = { matchPulseAnim.value },
             selection = selection?.takeIf { it.pageIndex == pageIdx },
+            annotations = annotationsByPage[pageIdx].orEmpty(),
+            activeAnnotationTool = activeAnnotationTool,
+            selectedAnnotationColorArgb = selectedAnnotationColorArgb,
+            selectedShapeKind = selectedShapeKind,
+            isPinching = isPinching,
             modifier = pageModifier,
             onTapPage = {
               if (selection != null) onClearSelection() else onToggleChrome()
@@ -775,6 +801,12 @@ internal fun PdfViewerCanvas(
               onDragSelectionHandle(isStart, pageIdx, xNorm, yNorm)
             },
             onHandleDragStateChanged = { dragging -> isDraggingHandle = dragging },
+            onCommitStroke = { tool, pts -> onCommitStroke(pageIdx, tool, pts) },
+            onCommitShape = { kind, s, e -> onCommitShape(pageIdx, kind, s, e) },
+            onTapForTextNote = { x, y -> onTapForTextNote(pageIdx, x, y) },
+            onTapExistingTextNote = onTapExistingTextNote,
+            onTapForSignature = { x, y -> onTapForSignature(pageIdx, x, y) },
+            onEraseAt = { x, y -> onEraseAt(pageIdx, x, y) },
           )
         }
       }
@@ -782,7 +814,7 @@ internal fun PdfViewerCanvas(
       HorizontalPager(
         state = pagerState,
         beyondViewportPageCount = 2,
-        userScrollEnabled = !isZoomed && !isPinching,
+        userScrollEnabled = !isZoomed && !isPinching && activeAnnotationTool == null,
         contentPadding = PaddingValues(horizontal = horizontalPad),
         pageSpacing = 12.dp,
         modifier = zoomedLayerModifier,
@@ -820,6 +852,11 @@ internal fun PdfViewerCanvas(
             currentGlobalMatchIndex = currentMatchIndex,
             matchPulseProgress = { matchPulseAnim.value },
             selection = selection?.takeIf { it.pageIndex == pageIdx },
+            annotations = annotationsByPage[pageIdx].orEmpty(),
+            activeAnnotationTool = activeAnnotationTool,
+            selectedAnnotationColorArgb = selectedAnnotationColorArgb,
+            selectedShapeKind = selectedShapeKind,
+            isPinching = isPinching,
             onTapPage = {
               if (selection != null) onClearSelection() else onToggleChrome()
             },
@@ -849,6 +886,12 @@ internal fun PdfViewerCanvas(
               onDragSelectionHandle(isStart, pageIdx, xNorm, yNorm)
             },
             onHandleDragStateChanged = { dragging -> isDraggingHandle = dragging },
+            onCommitStroke = { tool, pts -> onCommitStroke(pageIdx, tool, pts) },
+            onCommitShape = { kind, s, e -> onCommitShape(pageIdx, kind, s, e) },
+            onTapForTextNote = { x, y -> onTapForTextNote(pageIdx, x, y) },
+            onTapExistingTextNote = onTapExistingTextNote,
+            onTapForSignature = { x, y -> onTapForSignature(pageIdx, x, y) },
+            onEraseAt = { x, y -> onEraseAt(pageIdx, x, y) },
           )
         }
       }
@@ -929,6 +972,12 @@ internal fun PdfViewerCanvas(
             onClick = onCopySelection,
           )
           SelectionToolbarActionButton(
+            icon = Icons.Rounded.BorderColor,
+            label = stringResource(R.string.viewer_selection_highlight),
+            testTag = "viewer_selection_highlight",
+            onClick = onHighlightSelection,
+          )
+          SelectionToolbarActionButton(
             icon = Icons.Rounded.Share,
             label = stringResource(R.string.viewer_selection_share),
             testTag = "viewer_selection_share",
@@ -1001,11 +1050,22 @@ private fun PdfPageSurfaceItem(
   currentGlobalMatchIndex: Int,
   matchPulseProgress: () -> Float,
   selection: TextSelectionRange?,
+  annotations: List<PageAnnotation>,
+  activeAnnotationTool: AnnotationTool?,
+  selectedAnnotationColorArgb: Long,
+  selectedShapeKind: AnnotationShapeKind,
+  isPinching: Boolean,
   onTapPage: () -> Unit,
   onDoubleTapPage: () -> Unit,
   onLongPressAt: (Float, Float) -> Unit,
   onDragSelectionHandle: (Boolean, Float, Float) -> Unit,
   onHandleDragStateChanged: (Boolean) -> Unit,
+  onCommitStroke: (AnnotationTool, List<NormPoint>) -> Unit,
+  onCommitShape: (AnnotationShapeKind, NormPoint, NormPoint) -> Unit,
+  onTapForTextNote: (Float, Float) -> Unit,
+  onTapExistingTextNote: (PageAnnotation) -> Unit,
+  onTapForSignature: (Float, Float) -> Unit,
+  onEraseAt: (Float, Float) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val density = LocalDensity.current
@@ -1081,6 +1141,18 @@ private fun PdfPageSurfaceItem(
   val latestOnLongPress by rememberUpdatedState(onLongPressAt)
   val latestOnDragHandle by rememberUpdatedState(onDragSelectionHandle)
   val latestOnHandleDragState by rememberUpdatedState(onHandleDragStateChanged)
+  val latestAnnotations by rememberUpdatedState(annotations)
+  val latestColorArgb by rememberUpdatedState(selectedAnnotationColorArgb)
+  val latestShapeKind by rememberUpdatedState(selectedShapeKind)
+  val latestIsPinching by rememberUpdatedState(isPinching)
+  val latestOnCommitStroke by rememberUpdatedState(onCommitStroke)
+  val latestOnCommitShape by rememberUpdatedState(onCommitShape)
+  val latestOnTapForTextNote by rememberUpdatedState(onTapForTextNote)
+  val latestOnTapExistingTextNote by rememberUpdatedState(onTapExistingTextNote)
+  val latestOnTapForSignature by rememberUpdatedState(onTapForSignature)
+  val latestOnEraseAt by rememberUpdatedState(onEraseAt)
+
+  var liveDraft by remember(pageIndex, activeAnnotationTool) { mutableStateOf<LiveAnnotationDraft?>(null) }
 
   val pageBorderColor =
     when (paperMode) {
@@ -1108,21 +1180,153 @@ private fun PdfPageSurfaceItem(
     val pageHeightPx = (pageWidthPx / aspectRatio).coerceAtLeast(120f)
     val pageHeightDp = with(density) { pageHeightPx.toDp() }
 
+    val gestureModifier =
+      if (activeAnnotationTool == null) {
+        Modifier.pointerInput(pageIndex, pageWidthPx, pageHeightPx) {
+          detectTapGestures(
+            onTap = { offset ->
+              val nx = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+              val ny = (offset.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+              val hitNote = AnnotationHitTester.findHitTextNote(latestAnnotations, nx, ny)
+              if (hitNote != null) {
+                latestOnTapExistingTextNote(hitNote)
+              } else {
+                latestOnTap()
+              }
+            },
+            onDoubleTap = { latestOnDoubleTap() },
+            onLongPress = { offset ->
+              val xNorm = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+              val yNorm = (offset.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+              latestOnLongPress(xNorm, yNorm)
+            },
+          )
+        }
+      } else {
+        Modifier.pointerInput(pageIndex, activeAnnotationTool, pageWidthPx, pageHeightPx) {
+          when (activeAnnotationTool) {
+            AnnotationTool.PEN,
+            AnnotationTool.HIGHLIGHTER -> {
+              detectDragGestures(
+                onDragStart = { start ->
+                  if (latestIsPinching) return@detectDragGestures
+                  val pt = NormPoint(
+                    (start.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f),
+                    (start.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f),
+                  )
+                  liveDraft = LiveAnnotationDraft.StrokeDraft(activeAnnotationTool, latestColorArgb, listOf(pt))
+                },
+                onDrag = { change, _ ->
+                  if (latestIsPinching) {
+                    liveDraft = null
+                    return@detectDragGestures
+                  }
+                  change.consume()
+                  val cur = liveDraft as? LiveAnnotationDraft.StrokeDraft ?: return@detectDragGestures
+                  val pt = NormPoint(
+                    (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f),
+                    (change.position.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f),
+                  )
+                  val last = cur.points.lastOrNull()
+                  if (last == null || abs(pt.x - last.x) > 0.0025f || abs(pt.y - last.y) > 0.0025f) {
+                    liveDraft = cur.copy(points = cur.points + pt)
+                  }
+                },
+                onDragEnd = {
+                  val cur = liveDraft as? LiveAnnotationDraft.StrokeDraft
+                  liveDraft = null
+                  if (cur != null && cur.points.isNotEmpty()) {
+                    latestOnCommitStroke(cur.tool, cur.points)
+                  }
+                },
+                onDragCancel = { liveDraft = null },
+              )
+            }
+            AnnotationTool.SHAPES -> {
+              detectDragGestures(
+                onDragStart = { start ->
+                  if (latestIsPinching) return@detectDragGestures
+                  val pt = NormPoint(
+                    (start.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f),
+                    (start.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f),
+                  )
+                  liveDraft = LiveAnnotationDraft.ShapeDraft(latestShapeKind, latestColorArgb, pt, pt)
+                },
+                onDrag = { change, _ ->
+                  if (latestIsPinching) {
+                    liveDraft = null
+                    return@detectDragGestures
+                  }
+                  change.consume()
+                  val cur = liveDraft as? LiveAnnotationDraft.ShapeDraft ?: return@detectDragGestures
+                  val pt = NormPoint(
+                    (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f),
+                    (change.position.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f),
+                  )
+                  liveDraft = cur.copy(end = pt)
+                },
+                onDragEnd = {
+                  val cur = liveDraft as? LiveAnnotationDraft.ShapeDraft
+                  liveDraft = null
+                  if (cur != null) {
+                    latestOnCommitShape(cur.shapeKind, cur.start, cur.end)
+                  }
+                },
+                onDragCancel = { liveDraft = null },
+              )
+            }
+            AnnotationTool.ERASER -> {
+              awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = true)
+                if (latestIsPinching) return@awaitEachGesture
+                down.consume()
+                val sx = (down.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                val sy = (down.position.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                latestOnEraseAt(sx, sy)
+                do {
+                  val event = awaitPointerEvent()
+                  val pressed = event.changes.filter { it.pressed }
+                  if (pressed.size == 1 && !latestIsPinching) {
+                    val ch = pressed.first()
+                    if (ch.positionChanged()) {
+                      ch.consume()
+                      val nx = (ch.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                      val ny = (ch.position.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                      latestOnEraseAt(nx, ny)
+                    }
+                  }
+                } while (event.changes.any { it.pressed })
+              }
+            }
+            AnnotationTool.TEXT_NOTE -> {
+              detectTapGestures(
+                onTap = { offset ->
+                  val nx = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                  val ny = (offset.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                  val hitNote = AnnotationHitTester.findHitTextNote(latestAnnotations, nx, ny)
+                  if (hitNote != null) latestOnTapExistingTextNote(hitNote)
+                  else latestOnTapForTextNote(nx, ny)
+                },
+              )
+            }
+            AnnotationTool.SIGNATURE -> {
+              detectTapGestures(
+                onTap = { offset ->
+                  val nx = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                  val ny = (offset.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                  latestOnTapForSignature(nx, ny)
+                },
+              )
+            }
+          }
+        }
+      }
+
     Box(
       modifier =
         Modifier.fillMaxWidth()
           .height(pageHeightDp)
-          .pointerInput(pageIndex, pageWidthPx, pageHeightPx) {
-            detectTapGestures(
-              onTap = { latestOnTap() },
-              onDoubleTap = { latestOnDoubleTap() },
-              onLongPress = { offset ->
-                val xNorm = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
-                val yNorm = (offset.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
-                latestOnLongPress(xNorm, yNorm)
-              },
-            )
-          },
+          .then(gestureModifier),
       contentAlignment = Alignment.Center,
     ) {
       val base = baseBitmap
@@ -1188,9 +1392,13 @@ private fun PdfPageSurfaceItem(
         }
       }
 
-      // Vector overlay: search highlights & text selection rects (draw-phase only)
-      if (matches.isNotEmpty() || selection != null) {
+      // Vector overlay: persisted annotations, live draft strokes, search highlights & selection (draw-phase only)
+      if (annotations.isNotEmpty() || liveDraft != null || matches.isNotEmpty() || selection != null) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+          if (annotations.isNotEmpty() || liveDraft != null) {
+            drawPageAnnotations(annotations = annotations, draft = liveDraft)
+          }
+
           val w = size.width
           val h = size.height
           val pulse = matchPulseProgress().coerceIn(0f, 1f)

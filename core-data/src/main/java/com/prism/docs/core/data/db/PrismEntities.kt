@@ -189,3 +189,23 @@ data class DocumentBookmarkEntity(
   val label: String,
   val createdAtEpochMs: Long = System.currentTimeMillis(),
 )
+
+@Entity(
+  tableName = "document_annotations",
+  indices = [
+    Index(value = ["uriString", "pageIndex"]),
+    Index(value = ["uriString"]),
+  ],
+)
+data class DocumentAnnotationEntity(
+  @PrimaryKey val id: String,
+  val uriString: String,
+  val pageIndex: Int,
+  val toolType: String,
+  val colorArgb: Long,
+  val strokeWidthNorm: Float,
+  val opacity: Float,
+  val payloadJson: String,
+  val createdAtEpochMs: Long = System.currentTimeMillis(),
+  val updatedAtEpochMs: Long = createdAtEpochMs,
+)

@@ -313,8 +313,66 @@ class PrismDatabaseMigrationTest {
   }
 
   @Test
-  fun migrate1Through5ChainValidatesLatestSchema() = runTest {
-    val dbName = "prism_migration_1_to_5_test.db"
+  fun migrate5To6CreatesDocumentAnnotationsTableAndPreservesExistingData() = runTest {
+    val dbName = "prism_migration_5_to_6_test.db"
+    helper.createDatabase(dbName, 5).apply {
+      execSQL(
+        """
+        INSERT INTO document_reading_states
+          (uriString, lastPage, zoomScale, scrollOffsetFraction, scrollMode, paperMode, updatedAtEpochMs)
+        VALUES
+          ('file:///storage/emulated/0/Documents/Pharmacology.pdf', 11, 1.5, 0.2, 'CONTINUOUS', 'LIGHT', 1700000005000)
+        """.trimIndent()
+      )
+      close()
+    }
+
+    val migratedDb = helper.runMigrationsAndValidate(dbName, 6, true, PrismMigrations.MIGRATION_5_6)
+    migratedDb.close()
+
+    val roomDb =
+      Room.databaseBuilder(
+          ApplicationProvider.getApplicationContext(),
+          PrismDatabase::class.java,
+          dbName,
+        )
+        .addMigrations(*PrismMigrations.ALL_MIGRATIONS)
+        .allowMainThreadQueries()
+        .build()
+    try {
+      val repo = com.prism.docs.core.data.viewer.ViewerStateRepository(roomDb.viewerStateDao())
+      val uri = "file:///storage/emulated/0/Documents/Pharmacology.pdf"
+      assertEquals(11, repo.getReadingState(uri)?.lastPage)
+
+      val annotation =
+        DocumentAnnotationEntity(
+          id = "ann-1",
+          uriString = uri,
+          pageIndex = 11,
+          toolType = "HIGHLIGHTER",
+          colorArgb = 0xFFFACC15L,
+          strokeWidthNorm = 0.025f,
+          opacity = 0.42f,
+          payloadJson = """{"type":"snapped_highlight","rects":[{"left":0.1,"top":0.2,"right":0.5,"bottom":0.24}]}""",
+          createdAtEpochMs = 1700000010000L,
+          updatedAtEpochMs = 1700000010000L,
+        )
+      repo.saveAnnotation(annotation)
+      val loaded = repo.observeAnnotations(uri).first()
+      assertEquals(1, loaded.size)
+      assertEquals("ann-1", loaded.first().id)
+      assertEquals("HIGHLIGHTER", loaded.first().toolType)
+
+      repo.deleteAnnotationById("ann-1")
+      assertTrue(repo.getAnnotations(uri).isEmpty())
+    } finally {
+      roomDb.close()
+    }
+  }
+
+  @Test
+  fun migrate1Through6ChainValidatesLatestSchema() = runTest {
+    val dbName = "prism_migration_1_to_6_test.db"
     helper.createDatabase(dbName, 1).apply {
       execSQL(
         """
@@ -330,12 +388,13 @@ class PrismDatabaseMigrationTest {
     val migratedDb =
       helper.runMigrationsAndValidate(
         dbName,
-        5,
+        6,
         true,
         PrismMigrations.MIGRATION_1_2,
         PrismMigrations.MIGRATION_2_3,
         PrismMigrations.MIGRATION_3_4,
         PrismMigrations.MIGRATION_4_5,
+        PrismMigrations.MIGRATION_5_6,
       )
     migratedDb.close()
   }

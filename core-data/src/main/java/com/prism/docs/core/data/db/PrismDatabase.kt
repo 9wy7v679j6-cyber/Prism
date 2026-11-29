@@ -14,8 +14,9 @@ import androidx.room.RoomDatabase
     IndexerStateEntity::class,
     DocumentReadingStateEntity::class,
     DocumentBookmarkEntity::class,
+    DocumentAnnotationEntity::class,
   ],
-  version = 5,
+  version = 6,
   exportSchema = true,
 )
 abstract class PrismDatabase : RoomDatabase() {

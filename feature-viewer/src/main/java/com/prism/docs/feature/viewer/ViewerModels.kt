@@ -4,6 +4,13 @@ import androidx.compose.runtime.Immutable
 
 enum class ViewerDocumentKind {
   PDF,
+  DOCX,
+  XLSX,
+  PPTX,
+  EPUB,
+  ZIP,
+  AUDIO,
+  VIDEO,
   IMAGE,
   TEXT,
   MARKDOWN,
@@ -93,6 +100,21 @@ fun resolveViewerKind(displayName: String, mimeType: String): ViewerDocumentKind
   val ext = displayName.substringAfterLast('.', "").lowercase()
   return when {
     lowerMime == "application/pdf" || ext == "pdf" -> ViewerDocumentKind.PDF
+    lowerMime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+      ext == "docx" -> ViewerDocumentKind.DOCX
+    lowerMime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+      ext == "xlsx" -> ViewerDocumentKind.XLSX
+    lowerMime == "application/vnd.openxmlformats-officedocument.presentationml.presentation" ||
+      ext == "pptx" -> ViewerDocumentKind.PPTX
+    lowerMime == "application/epub+zip" || ext == "epub" -> ViewerDocumentKind.EPUB
+    lowerMime in setOf("application/zip", "application/x-zip-compressed") || ext == "zip" ->
+      ViewerDocumentKind.ZIP
+    lowerMime.startsWith("audio/") ||
+      ext in setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "amr") ->
+      ViewerDocumentKind.AUDIO
+    lowerMime.startsWith("video/") ||
+      ext in setOf("mp4", "m4v", "mkv", "webm", "3gp", "mov", "avi", "ts") ->
+      ViewerDocumentKind.VIDEO
     lowerMime.startsWith("image/") ||
       ext in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif") ->
       ViewerDocumentKind.IMAGE

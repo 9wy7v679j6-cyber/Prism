@@ -1082,6 +1082,39 @@ internal fun ViewerThumbnailStripBar(
   isScrubbing: Boolean,
   onSelectPage: (Int) -> Unit,
   modifier: Modifier = Modifier,
+  annotatedPages: Set<Int> = emptySet(),
+) {
+  if (pageCount <= 0) return
+  ViewerSolidSurface(
+    cornerRadius = 24.dp,
+    shadowElevation = 10.dp,
+    modifier = modifier.fillMaxWidth().testTag("glass_page_thumbnail_strip"),
+  ) {
+    ViewerThumbnailStripRow(
+      pageCount = pageCount,
+      currentPage = currentPage,
+      bookmarkedPages = bookmarkedPages,
+      annotatedPages = annotatedPages,
+      pdfController = pdfController,
+      paperMode = paperMode,
+      isScrubbing = isScrubbing,
+      onSelectPage = onSelectPage,
+      modifier = Modifier.fillMaxWidth(),
+    )
+  }
+}
+
+@Composable
+internal fun ViewerThumbnailStripRow(
+  pageCount: Int,
+  currentPage: Int,
+  bookmarkedPages: Set<Int>,
+  annotatedPages: Set<Int>,
+  pdfController: PdfDocumentController,
+  paperMode: ReaderPaperMode,
+  isScrubbing: Boolean,
+  onSelectPage: (Int) -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   if (pageCount <= 0) return
   val colorScheme = MaterialTheme.colorScheme
@@ -1102,140 +1135,145 @@ internal fun ViewerThumbnailStripBar(
     }
   }
 
-  ViewerSolidSurface(
-    cornerRadius = 24.dp,
-    shadowElevation = 10.dp,
-    modifier = modifier.fillMaxWidth().testTag("glass_page_thumbnail_strip"),
+  LazyRow(
+    state = rowState,
+    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = modifier,
   ) {
-    LazyRow(
-      state = rowState,
-      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      items(count = pageCount, key = { it }) { pageIdx ->
-        val pageNumber = pageIdx + 1
-        val isActive = pageIdx == currentPage
-        val isBookmarked = pageIdx in bookmarkedPages
-        val borderColor by
-          animateColorAsState(
-            targetValue = if (isActive) colorScheme.primary else colorScheme.outlineVariant,
-            label = "viewer_thumb_border_$pageIdx",
-          )
-        val thumbScale by
-          animateFloatAsState(
-            targetValue = if (isActive) 1.09f else 0.96f,
-            animationSpec = if (motion) spring(dampingRatio = 0.68f, stiffness = 460f) else snap(),
-            label = "viewer_thumb_scale_$pageIdx",
-          )
-        val thumbAlpha by
-          animateFloatAsState(
-            targetValue = if (isActive) 1f else 0.88f,
-            animationSpec = if (motion) tween(160) else snap(),
-            label = "viewer_thumb_alpha_$pageIdx",
-          )
+    items(count = pageCount, key = { it }) { pageIdx ->
+      val pageNumber = pageIdx + 1
+      val isActive = pageIdx == currentPage
+      val isBookmarked = pageIdx in bookmarkedPages
+      val hasAnnotations = pageIdx in annotatedPages
+      val borderColor by
+        animateColorAsState(
+          targetValue = if (isActive) colorScheme.primary else colorScheme.outlineVariant,
+          label = "viewer_thumb_border_$pageIdx",
+        )
+      val thumbScale by
+        animateFloatAsState(
+          targetValue = if (isActive) 1.09f else 0.96f,
+          animationSpec = if (motion) spring(dampingRatio = 0.68f, stiffness = 460f) else snap(),
+          label = "viewer_thumb_scale_$pageIdx",
+        )
+      val thumbAlpha by
+        animateFloatAsState(
+          targetValue = if (isActive) 1f else 0.88f,
+          animationSpec = if (motion) tween(160) else snap(),
+          label = "viewer_thumb_alpha_$pageIdx",
+        )
 
-        val thumbBitmap by
-          produceState<Bitmap?>(initialValue = pdfController.peekCachedThumbnail(pageIdx), pageIdx, pdfController) {
-            value = pdfController.peekCachedThumbnail(pageIdx) ?: pdfController.renderThumbnail(pageIdx)
-          }
+      val thumbBitmap by
+        produceState<Bitmap?>(initialValue = pdfController.peekCachedThumbnail(pageIdx), pageIdx, pdfController) {
+          value = pdfController.peekCachedThumbnail(pageIdx) ?: pdfController.renderThumbnail(pageIdx)
+        }
 
-        Box(
-          modifier =
-            Modifier.size(width = 50.dp, height = 68.dp)
-              .defaultMinSize(PrismDimens.TouchTargetMin, PrismDimens.TouchTargetMin)
-              .graphicsLayer {
-                scaleX = thumbScale
-                scaleY = thumbScale
-                alpha = thumbAlpha
-              }
-              .clip(RoundedCornerShape(10.dp))
-              .background(paperSurfaceColor(paperMode))
-              .border(
-                width = if (isActive) 2.5.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(10.dp),
-              )
-              .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(color = colorScheme.primary),
-                role = Role.Button,
-                onClick = {
-                  haptics.segmentTick()
-                  onSelectPage(pageIdx)
-                },
-              )
-              .semantics {
-                selected = isActive
-                contentDescription = "Page $pageNumber of $pageCount"
-              }
-              .testTag("thumbnail_page_$pageNumber"),
-          contentAlignment = Alignment.Center,
-        ) {
-          val bmp = thumbBitmap
-          if (bmp != null) {
-            Image(
-              bitmap = bmp.asImageBitmap(),
-              contentDescription = null,
-              contentScale = ContentScale.Fit,
-              filterQuality = FilterQuality.High,
-              colorFilter = paperModeColorFilter(paperMode),
-              modifier = Modifier.fillMaxSize(),
+      Box(
+        modifier =
+          Modifier.size(width = 50.dp, height = 68.dp)
+            .defaultMinSize(PrismDimens.TouchTargetMin, PrismDimens.TouchTargetMin)
+            .graphicsLayer {
+              scaleX = thumbScale
+              scaleY = thumbScale
+              alpha = thumbAlpha
+            }
+            .clip(RoundedCornerShape(10.dp))
+            .background(paperSurfaceColor(paperMode))
+            .border(
+              width = if (isActive) 2.5.dp else 1.dp,
+              color = borderColor,
+              shape = RoundedCornerShape(10.dp),
             )
-          } else {
-            // Subtle miniature content lines while thumbnail decodes
-            Column(
-              modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 10.dp),
-              verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-              repeat(4) { lineIdx ->
-                Box(
-                  modifier =
-                    Modifier.fillMaxWidth(if (lineIdx == 3) 0.55f else 0.88f)
-                      .height(3.dp)
-                      .clip(CircleShape)
-                      .background(colorScheme.onSurfaceVariant.copy(alpha = 0.22f)),
-                )
-              }
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = ripple(color = colorScheme.primary),
+              role = Role.Button,
+              onClick = {
+                haptics.segmentTick()
+                onSelectPage(pageIdx)
+              },
+            )
+            .semantics {
+              selected = isActive
+              contentDescription = "Page $pageNumber of $pageCount"
             }
-          }
-          if (isBookmarked) {
-            Box(
-              modifier =
-                Modifier.align(Alignment.TopEnd)
-                  .padding(3.dp)
-                  .size(13.dp)
-                  .clip(CircleShape)
-                  .background(colorScheme.primary),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Bookmark,
-                contentDescription = null,
-                tint = colorScheme.onPrimary,
-                modifier = Modifier.size(8.dp),
+            .testTag("thumbnail_page_$pageNumber"),
+        contentAlignment = Alignment.Center,
+      ) {
+        val bmp = thumbBitmap
+        if (bmp != null) {
+          Image(
+            bitmap = bmp.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            filterQuality = FilterQuality.High,
+            colorFilter = paperModeColorFilter(paperMode),
+            modifier = Modifier.fillMaxSize(),
+          )
+        } else {
+          Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            repeat(4) { lineIdx ->
+              Box(
+                modifier =
+                  Modifier.fillMaxWidth(if (lineIdx == 3) 0.55f else 0.88f)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(colorScheme.onSurfaceVariant.copy(alpha = 0.22f)),
               )
             }
           }
+        }
+        if (hasAnnotations) {
           Box(
             modifier =
-              Modifier.align(Alignment.BottomEnd)
-                .padding(3.dp)
+              Modifier.align(Alignment.TopStart)
+                .padding(4.dp)
+                .size(width = 14.dp, height = 5.dp)
                 .clip(CircleShape)
-                .background(
-                  if (isActive) colorScheme.primary
-                  else colorScheme.surfaceVariant.copy(alpha = 0.94f),
-                )
-                .padding(horizontal = 5.dp, vertical = 1.dp),
+                .background(androidx.compose.ui.graphics.Color(0xFFFACC15)),
+          )
+        }
+        if (isBookmarked) {
+          Box(
+            modifier =
+              Modifier.align(Alignment.TopEnd)
+                .padding(3.dp)
+                .size(13.dp)
+                .clip(CircleShape)
+                .background(colorScheme.primary),
             contentAlignment = Alignment.Center,
           ) {
-            Text(
-              text = "$pageNumber",
-              style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-              color = if (isActive) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
-              maxLines = 1,
+            Icon(
+              imageVector = Icons.Rounded.Bookmark,
+              contentDescription = null,
+              tint = colorScheme.onPrimary,
+              modifier = Modifier.size(8.dp),
             )
           }
+        }
+        Box(
+          modifier =
+            Modifier.align(Alignment.BottomEnd)
+              .padding(3.dp)
+              .clip(CircleShape)
+              .background(
+                if (isActive) colorScheme.primary
+                else colorScheme.surfaceVariant.copy(alpha = 0.94f),
+              )
+              .padding(horizontal = 5.dp, vertical = 1.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = "$pageNumber",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+            color = if (isActive) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+            maxLines = 1,
+          )
         }
       }
     }
@@ -1511,13 +1549,16 @@ internal fun ViewerOutlineBookmarksSheet(
   onToggleCurrentBookmark: () -> Unit,
   onRemoveBookmark: (Long) -> Unit,
   onJumpToPage: (Int) -> Unit,
+  showBookmarksTab: Boolean = true,
 ) {
   if (visible) {
     BackHandler(onBack = onDismiss)
   }
   val colorScheme = MaterialTheme.colorScheme
   val haptics = rememberPrismHaptics()
-  var selectedTab by remember { mutableIntStateOf(if (outlineNodes.isEmpty() && bookmarks.isNotEmpty()) 1 else 0) }
+  var selectedTab by remember(showBookmarksTab) {
+    mutableIntStateOf(if (showBookmarksTab && outlineNodes.isEmpty() && bookmarks.isNotEmpty()) 1 else 0)
+  }
 
   GlassBottomSheet(
     visible = visible,
@@ -1536,23 +1577,25 @@ internal fun ViewerOutlineBookmarksSheet(
         color = colorScheme.onSurface,
         modifier = Modifier.weight(1f),
       )
-      IconButton(
-        onClick = {
-          haptics.segmentTick()
-          onToggleCurrentBookmark()
-        },
-        modifier =
-          Modifier.size(PrismDimens.TouchTargetMin)
-            .defaultMinSize(PrismDimens.TouchTargetMin, PrismDimens.TouchTargetMin)
-            .testTag("viewer_sheet_bookmark_button"),
-      ) {
-        Icon(
-          imageVector = if (currentPageBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-          contentDescription =
-            if (currentPageBookmarked) stringResource(R.string.viewer_bookmark_remove_cd)
-            else stringResource(R.string.viewer_bookmark_add_cd),
-          tint = if (currentPageBookmarked) colorScheme.primary else colorScheme.onSurface,
-        )
+      if (showBookmarksTab) {
+        IconButton(
+          onClick = {
+            haptics.segmentTick()
+            onToggleCurrentBookmark()
+          },
+          modifier =
+            Modifier.size(PrismDimens.TouchTargetMin)
+              .defaultMinSize(PrismDimens.TouchTargetMin, PrismDimens.TouchTargetMin)
+              .testTag("viewer_sheet_bookmark_button"),
+        ) {
+          Icon(
+            imageVector = if (currentPageBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+            contentDescription =
+              if (currentPageBookmarked) stringResource(R.string.viewer_bookmark_remove_cd)
+              else stringResource(R.string.viewer_bookmark_add_cd),
+            tint = if (currentPageBookmarked) colorScheme.primary else colorScheme.onSurface,
+          )
+        }
       }
       TextButton(
         onClick = {
@@ -1567,20 +1610,22 @@ internal fun ViewerOutlineBookmarksSheet(
 
     Spacer(Modifier.height(10.dp))
 
-    GlassSegmentedControl(
-      options =
-        listOf(
-          stringResource(R.string.viewer_outline_tab_toc),
-          stringResource(R.string.viewer_outline_tab_bookmarks),
-        ),
-      selectedIndex = selectedTab,
-      onSelect = { selectedTab = it },
-      modifier = Modifier.fillMaxWidth().testTag("viewer_outline_tabs"),
-    )
+    if (showBookmarksTab) {
+      GlassSegmentedControl(
+        options =
+          listOf(
+            stringResource(R.string.viewer_outline_tab_toc),
+            stringResource(R.string.viewer_outline_tab_bookmarks),
+          ),
+        selectedIndex = selectedTab,
+        onSelect = { selectedTab = it },
+        modifier = Modifier.fillMaxWidth().testTag("viewer_outline_tabs"),
+      )
 
-    Spacer(Modifier.height(12.dp))
+      Spacer(Modifier.height(12.dp))
+    }
 
-    if (selectedTab == 0) {
+    if (!showBookmarksTab || selectedTab == 0) {
       if (outlineNodes.isEmpty()) {
         Box(
           modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),

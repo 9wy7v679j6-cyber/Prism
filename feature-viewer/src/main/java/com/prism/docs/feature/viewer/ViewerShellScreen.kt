@@ -1,6 +1,7 @@
 package com.prism.docs.feature.viewer
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -69,9 +70,28 @@ import com.prism.docs.core.data.model.IncomingDocumentRequest
 import com.prism.docs.core.ui.glass.GlassSheetDetent
 import com.prism.docs.core.ui.glass.LocalGlassMotion
 import com.prism.docs.core.ui.theme.LocalGlassEnvironment
+import com.prism.docs.feature.viewer.annotations.AnnotationPayload
+import com.prism.docs.feature.viewer.annotations.AnnotationTool
+import com.prism.docs.feature.viewer.annotations.PageAnnotation
+import com.prism.docs.feature.viewer.annotations.SignaturePadSheet
+import com.prism.docs.feature.viewer.annotations.TextNoteEditorDialog
+import com.prism.docs.feature.viewer.annotations.ViewerPdfAnnotationDock
+import com.prism.docs.feature.viewer.formats.DocxDocumentViewer
+import com.prism.docs.feature.viewer.formats.EpubDocumentViewer
+import com.prism.docs.feature.viewer.formats.Media3DocumentViewer
+import com.prism.docs.feature.viewer.formats.PptxDocumentViewer
+import com.prism.docs.feature.viewer.formats.XlsxDocumentViewer
+import com.prism.docs.feature.viewer.formats.ZipArchiveViewer
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private data class PendingTextNoteDraft(
+  val existing: PageAnnotation?,
+  val pageIndex: Int,
+  val xNorm: Float,
+  val yNorm: Float,
+)
 
 @Composable
 fun ViewerShellScreen(
@@ -135,8 +155,16 @@ fun ViewerShellScreen(
   var optionsDetent by remember { mutableStateOf(GlassSheetDetent.HALF) }
   var showOutlineSheet by remember { mutableStateOf(false) }
   var outlineDetent by remember { mutableStateOf(GlassSheetDetent.HALF) }
+  var showSignatureSheet by remember { mutableStateOf(false) }
+  var signatureDetent by remember { mutableStateOf(GlassSheetDetent.HALF) }
+  var pendingTextNote by remember { mutableStateOf<PendingTextNoteDraft?>(null) }
 
   var isActivelyDragging by remember { mutableStateOf(false) }
+
+  // Return to parent ZIP archive when viewing an extracted archive item
+  BackHandler(enabled = uiState.canPopNestedDocument) {
+    viewModel.popNestedDocument()
+  }
 
   // Smooth spring handoff whenever target isTopBarMinimized changes outside active drag
   LaunchedEffect(isTopBarMinimized, uiState.isSearchVisible) {
@@ -254,21 +282,33 @@ fun ViewerShellScreen(
     )
 
   val currentChapter =
-    remember(uiState.outlineNodes, uiState.currentPage) {
-      uiState.outlineNodes.lastOrNull { it.pageIndex <= uiState.currentPage }?.title
+    remember(uiState.outlineNodes, uiState.currentPage, uiState.kind) {
+      if (uiState.kind == ViewerDocumentKind.EPUB) {
+        uiState.epubBook?.chapters?.getOrNull(uiState.currentEpubChapter)?.title
+      } else {
+        uiState.outlineNodes.lastOrNull { it.pageIndex <= uiState.currentPage }?.title
+      }
     }
   val bookmarkedPages =
     remember(uiState.bookmarks) {
       uiState.bookmarks.mapTo(HashSet()) { it.pageIndex }
     }
+  val annotatedPages =
+    remember(uiState.annotationsByPage) {
+      uiState.annotationsByPage.filterValues { it.isNotEmpty() }.keys
+    }
 
   val copiedMessage = stringResource(R.string.viewer_selection_copied)
   val ocrStubMessage = stringResource(R.string.viewer_scanned_ocr_stub_message)
   val shareLabel = stringResource(R.string.viewer_share_cd)
+  val zipExtractError = stringResource(R.string.viewer_zip_extract_error)
+  val signatureReadyMessage = stringResource(R.string.viewer_annotation_signature_ready)
+  val snappedHighlightMessage = stringResource(R.string.viewer_annotation_snapped_highlight)
 
+  val activeDocument = uiState.document ?: document
   val openExternalHandler: (() -> Unit)? =
-    if (document != null && onOpenExternalChooser != null) {
-      { onOpenExternalChooser(document.uriString, document.mimeType) }
+    if (activeDocument != null && onOpenExternalChooser != null) {
+      { onOpenExternalChooser(activeDocument.uriString, activeDocument.mimeType) }
     } else null
 
   val shareDocumentHandler: () -> Unit = {
@@ -345,13 +385,120 @@ fun ViewerShellScreen(
               },
               onSearchSelection = { viewModel.searchSelectedText() },
               onScannedOcrChipClick = { viewModel.showStatusMessage(ocrStubMessage) },
+              annotationsByPage = uiState.annotationsByPage,
+              activeAnnotationTool = uiState.activeAnnotationTool,
+              selectedAnnotationColorArgb = uiState.selectedAnnotationColorArgb,
+              selectedShapeKind = uiState.selectedShapeKind,
+              onCommitStroke = viewModel::commitStrokeAnnotation,
+              onCommitShape = viewModel::commitShapeAnnotation,
+              onTapForTextNote = { pageIdx, x, y ->
+                pendingTextNote = PendingTextNoteDraft(existing = null, pageIndex = pageIdx, xNorm = x, yNorm = y)
+              },
+              onTapExistingTextNote = { existing ->
+                val note = existing.payload as? AnnotationPayload.TextNote
+                pendingTextNote =
+                  PendingTextNoteDraft(
+                    existing = existing,
+                    pageIndex = existing.pageIndex,
+                    xNorm = note?.x ?: 0.5f,
+                    yNorm = note?.y ?: 0.5f,
+                  )
+              },
+              onTapForSignature = { pageIdx, x, y ->
+                val placed = viewModel.placeSignatureAnnotation(pageIdx, x, y)
+                if (!placed) {
+                  showSignatureSheet = true
+                }
+              },
+              onEraseAt = viewModel::eraseAnnotationAt,
+              onHighlightSelection = { viewModel.highlightSelectedText(snappedHighlightMessage) },
             )
           }
 
-          uiState.kind == ViewerDocumentKind.IMAGE && document != null -> {
+          uiState.kind == ViewerDocumentKind.DOCX && uiState.docxDocument != null -> {
+            DocxDocumentViewer(
+              document = uiState.docxDocument!!,
+              paperMode = uiState.paperMode,
+              fontSizeSp = uiState.textFontSizeSp,
+              searchHits = uiState.structuredSearchHits,
+              currentHitIndex = uiState.currentStructuredHitIndex,
+              topContentPadding = stableTopPaddingDp,
+              bottomContentPadding = stableBottomPaddingDp,
+              nestedScrollConnection = scrollCollapseConnection,
+              onFontSizeDelta = viewModel::adjustTextFontSize,
+              onToggleChrome = toggleChromeOnTap,
+              onStatusMessage = viewModel::showStatusMessage,
+            )
+          }
+
+          uiState.kind == ViewerDocumentKind.XLSX && uiState.xlsxWorkbook != null -> {
+            XlsxDocumentViewer(
+              workbook = uiState.xlsxWorkbook!!,
+              paperMode = uiState.paperMode,
+              searchHits = uiState.structuredSearchHits,
+              currentHitIndex = uiState.currentStructuredHitIndex,
+              topContentPadding = stableTopPaddingDp,
+              bottomContentPadding = stableBottomPaddingDp,
+              nestedScrollConnection = scrollCollapseConnection,
+            )
+          }
+
+          uiState.kind == ViewerDocumentKind.PPTX && uiState.pptxPresentation != null -> {
+            PptxDocumentViewer(
+              presentation = uiState.pptxPresentation!!,
+              currentSlideIndex = uiState.currentPptxSlide,
+              paperMode = uiState.paperMode,
+              searchHits = uiState.structuredSearchHits,
+              currentHitIndex = uiState.currentStructuredHitIndex,
+              topContentPadding = stableTopPaddingDp,
+              onSlideChanged = viewModel::onPptxSlideChanged,
+              onToggleChrome = toggleChromeOnTap,
+            )
+          }
+
+          uiState.kind == ViewerDocumentKind.EPUB && uiState.epubBook != null -> {
+            EpubDocumentViewer(
+              book = uiState.epubBook!!,
+              currentChapterIndex = uiState.currentEpubChapter,
+              paperMode = uiState.paperMode,
+              fontSizeSp = uiState.textFontSizeSp,
+              searchHits = uiState.structuredSearchHits,
+              currentHitIndex = uiState.currentStructuredHitIndex,
+              topContentPadding = stableTopPaddingDp,
+              bottomContentPadding = stableBottomPaddingDp,
+              nestedScrollConnection = scrollCollapseConnection,
+              onSelectChapter = viewModel::onEpubChapterSelected,
+              onFontSizeDelta = viewModel::adjustTextFontSize,
+              onToggleChrome = toggleChromeOnTap,
+            )
+          }
+
+          uiState.kind == ViewerDocumentKind.ZIP && uiState.zipArchive != null -> {
+            ZipArchiveViewer(
+              archive = uiState.zipArchive!!,
+              paperMode = uiState.paperMode,
+              topContentPadding = stableTopPaddingDp,
+              bottomContentPadding = stableBottomPaddingDp,
+              nestedScrollConnection = scrollCollapseConnection,
+              onOpenEntry = { entry -> viewModel.openZipEntry(entry, zipExtractError) },
+            )
+          }
+
+          (uiState.kind == ViewerDocumentKind.AUDIO || uiState.kind == ViewerDocumentKind.VIDEO) && activeDocument != null -> {
+            Media3DocumentViewer(
+              uriString = activeDocument.uriString,
+              displayName = activeDocument.displayName,
+              isVideo = uiState.kind == ViewerDocumentKind.VIDEO,
+              glassEnv = baseEnv,
+              paperMode = uiState.paperMode,
+              onToggleChrome = toggleChromeOnTap,
+            )
+          }
+
+          uiState.kind == ViewerDocumentKind.IMAGE && activeDocument != null -> {
             ImageDocumentViewer(
-              uriString = document.uriString,
-              displayName = document.displayName,
+              uriString = activeDocument.uriString,
+              displayName = activeDocument.displayName,
               rotationDegrees = uiState.imageRotationDegrees,
               paperMode = uiState.paperMode,
               onToggleChrome = toggleChromeOnTap,
@@ -390,7 +537,7 @@ fun ViewerShellScreen(
 
           uiState.kind == ViewerDocumentKind.ERROR -> {
             UnsupportedDocumentCard(
-              document = document,
+              document = activeDocument,
               title = stringResource(R.string.viewer_error_title),
               body = uiState.errorMessage?.takeIf { it.isNotBlank() } ?: stringResource(R.string.viewer_error_body),
               paperMode = uiState.paperMode,
@@ -402,11 +549,11 @@ fun ViewerShellScreen(
 
           else -> {
             val typeLabel =
-              document?.displayName?.substringAfterLast('.', "")?.uppercase()?.takeIf { it.isNotBlank() }
-                ?: document?.mimeType?.substringAfter('/')?.uppercase()
+              activeDocument?.displayName?.substringAfterLast('.', "")?.uppercase()?.takeIf { it.isNotBlank() }
+                ?: activeDocument?.mimeType?.substringAfter('/')?.uppercase()
                 ?: "this"
             UnsupportedDocumentCard(
-              document = document,
+              document = activeDocument,
               title = stringResource(R.string.viewer_unsupported_title),
               body = stringResource(R.string.viewer_unsupported_body, typeLabel),
               paperMode = uiState.paperMode,
@@ -429,20 +576,33 @@ fun ViewerShellScreen(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        val displayTitle = document?.displayName ?: stringResource(R.string.viewer_default_title)
+        val displayTitle = activeDocument?.displayName ?: stringResource(R.string.viewer_default_title)
         val subtitleText =
           when {
             uiState.kind == ViewerDocumentKind.PDF && uiState.pageCount > 0 ->
               stringResource(R.string.viewer_page_subtitle_format, uiState.currentPage + 1, uiState.pageCount)
-            document != null ->
-              document.mimeType.substringAfter('/').uppercase().ifBlank { "FILE" }
+            uiState.kind == ViewerDocumentKind.PPTX && uiState.pageCount > 0 ->
+              stringResource(R.string.viewer_slide_subtitle_format, uiState.currentPptxSlide + 1, uiState.pageCount)
+            uiState.kind == ViewerDocumentKind.EPUB && uiState.pageCount > 0 ->
+              stringResource(R.string.viewer_chapter_subtitle_format, uiState.currentEpubChapter + 1, uiState.pageCount)
+            uiState.kind == ViewerDocumentKind.AUDIO -> stringResource(R.string.viewer_media_audio_subtitle)
+            uiState.kind == ViewerDocumentKind.VIDEO -> stringResource(R.string.viewer_media_video_subtitle)
+            uiState.kind == ViewerDocumentKind.DOCX -> "DOCX"
+            uiState.kind == ViewerDocumentKind.XLSX -> "XLSX"
+            uiState.kind == ViewerDocumentKind.ZIP -> "ZIP"
+            activeDocument != null ->
+              activeDocument.mimeType.substringAfter('/').uppercase().ifBlank { "FILE" }
             else -> stringResource(R.string.viewer_default_title)
           }
         val compactPageText =
-          if (uiState.kind == ViewerDocumentKind.PDF && uiState.pageCount > 0) {
-            stringResource(R.string.viewer_page_compact_format, uiState.currentPage + 1, uiState.pageCount)
-          } else {
-            displayTitle.take(14)
+          when {
+            uiState.kind == ViewerDocumentKind.PDF && uiState.pageCount > 0 ->
+              stringResource(R.string.viewer_page_compact_format, uiState.currentPage + 1, uiState.pageCount)
+            uiState.kind == ViewerDocumentKind.PPTX && uiState.pageCount > 0 ->
+              stringResource(R.string.viewer_slide_compact_format, uiState.currentPptxSlide + 1, uiState.pageCount)
+            uiState.kind == ViewerDocumentKind.EPUB && uiState.pageCount > 0 ->
+              stringResource(R.string.viewer_page_compact_format, uiState.currentEpubChapter + 1, uiState.pageCount)
+            else -> displayTitle.take(14)
           }
 
         ViewerCollapsingTopBar(
@@ -461,17 +621,23 @@ fun ViewerShellScreen(
           showRotateAction = uiState.kind == ViewerDocumentKind.IMAGE,
           onNavigateBack = {
             viewModel.persistReadingStateNow()
-            onNavigateBack()
+            if (!viewModel.popNestedDocument()) {
+              onNavigateBack()
+            }
           },
           onExpandFromMinimized = {
             isTopBarMinimized = false
             isChromeHidden = false
           },
           onOpenOutline = {
-            if (uiState.kind == ViewerDocumentKind.PDF) showOutlineSheet = true
-            else showOptionsSheet = true
+            if (uiState.kind == ViewerDocumentKind.PDF || uiState.kind == ViewerDocumentKind.EPUB) {
+              showOutlineSheet = true
+            } else {
+              showOptionsSheet = true
+            }
           },
           onToggleSearch = {
+            if (!uiState.isSearchSupported) return@ViewerCollapsingTopBar
             if (uiState.isSearchVisible) {
               viewModel.closeSearch()
             } else {
@@ -496,11 +662,23 @@ fun ViewerShellScreen(
             else ExitTransition.None,
         ) {
           val matchCount =
-            if (uiState.kind == ViewerDocumentKind.PDF) uiState.searchMatches.size
-            else uiState.textMatches.size
+            when (uiState.kind) {
+              ViewerDocumentKind.PDF -> uiState.searchMatches.size
+              ViewerDocumentKind.DOCX,
+              ViewerDocumentKind.XLSX,
+              ViewerDocumentKind.PPTX,
+              ViewerDocumentKind.EPUB -> uiState.structuredSearchHits.size
+              else -> uiState.textMatches.size
+            }
           val activeIdx =
-            if (uiState.kind == ViewerDocumentKind.PDF) uiState.currentMatchIndex
-            else uiState.currentTextMatchIndex
+            when (uiState.kind) {
+              ViewerDocumentKind.PDF -> uiState.currentMatchIndex
+              ViewerDocumentKind.DOCX,
+              ViewerDocumentKind.XLSX,
+              ViewerDocumentKind.PPTX,
+              ViewerDocumentKind.EPUB -> uiState.currentStructuredHitIndex
+              else -> uiState.currentTextMatchIndex
+            }
           ViewerSearchSolidBar(
             query = uiState.searchQuery,
             matchCount = matchCount,
@@ -544,9 +722,10 @@ fun ViewerShellScreen(
         )
       }
 
-      // Floating solid bottom page-thumbnail strip — glides smoothly with scroll collapse & springs up when scrubbing
+      // Unified bottom PDF dock: thumbnail strip + 6 annotation tools + floating colour row & undo/redo
       if (uiState.kind == ViewerDocumentKind.PDF && uiState.pageCount > 0) {
-        val baseReveal = (1f - collapseAnim.value).coerceIn(0f, 1f)
+        val keepDockVisible = uiState.activeAnnotationTool != null
+        val baseReveal = if (keepDockVisible) 1f else (1f - collapseAnim.value).coerceIn(0f, 1f)
         val stripReveal = (maxOf(baseReveal, scrubberStripPull) * (1f - selectionStripHide)).coerceIn(0f, 1f)
         if (stripReveal > 0.02f) {
           Box(
@@ -556,7 +735,7 @@ fun ViewerShellScreen(
                 .fillMaxWidth()
                 .onSizeChanged { bottomChromeHeightPx = it.height }
                 .graphicsLayer {
-                  val hideOffset = (bottomChromeHeightPx.toFloat().takeIf { it > 0f } ?: 260f) + 28.dp.toPx()
+                  val hideOffset = (bottomChromeHeightPx.toFloat().takeIf { it > 0f } ?: 320f) + 28.dp.toPx()
                   translationY = (1f - stripReveal) * hideOffset
                   alpha = (stripReveal * 1.15f).coerceIn(0f, 1f)
                   val s = 0.94f + 0.06f * stripReveal
@@ -564,22 +743,39 @@ fun ViewerShellScreen(
                   scaleY = s
                 }
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
           ) {
-            ViewerThumbnailStripBar(
+            ViewerPdfAnnotationDock(
               pageCount = uiState.pageCount,
               currentPage = uiState.currentPage,
               bookmarkedPages = bookmarkedPages,
+              annotatedPages = annotatedPages,
               pdfController = viewModel.pdfController,
               paperMode = uiState.paperMode,
               isScrubbing = isScrubbing,
+              activeTool = uiState.activeAnnotationTool,
+              selectedColorArgb = uiState.selectedAnnotationColorArgb,
+              selectedShapeKind = uiState.selectedShapeKind,
+              canUndo = uiState.canUndoAnnotation,
+              canRedo = uiState.canRedoAnnotation,
               onSelectPage = { page -> viewModel.jumpToPage(page) },
+              onSelectTool = { tool ->
+                if (tool == AnnotationTool.SIGNATURE && uiState.savedSignatureStrokes.isEmpty()) {
+                  showSignatureSheet = true
+                } else {
+                  viewModel.selectAnnotationTool(tool)
+                }
+              },
+              onSelectColor = viewModel::selectAnnotationColor,
+              onSelectShapeKind = viewModel::selectAnnotationShapeKind,
+              onUndo = viewModel::undoAnnotation,
+              onRedo = viewModel::redoAnnotation,
             )
           }
         }
       }
 
-      // Solid high-contrast status toast (OCR stub message / copied confirmation)
+      // Solid high-contrast status toast (OCR stub message / copied / highlight / signature ready)
       AnimatedVisibility(
         visible = uiState.statusMessage != null,
         enter =
@@ -638,8 +834,51 @@ fun ViewerShellScreen(
         currentPageBookmarked = uiState.currentPageBookmarked,
         onToggleCurrentBookmark = viewModel::toggleCurrentPageBookmark,
         onRemoveBookmark = viewModel::removeBookmark,
-        onJumpToPage = { page -> viewModel.jumpToPage(page) },
+        onJumpToPage = { idx ->
+          if (uiState.kind == ViewerDocumentKind.EPUB) {
+            viewModel.onEpubChapterSelected(idx)
+          } else {
+            viewModel.jumpToPage(idx)
+          }
+        },
+        showBookmarksTab = uiState.kind == ViewerDocumentKind.PDF,
       )
+
+      SignaturePadSheet(
+        visible = showSignatureSheet,
+        detent = signatureDetent,
+        onDetentChange = { signatureDetent = it },
+        onSaveSignature = { strokes ->
+          viewModel.saveSignatureTemplate(strokes, signatureReadyMessage)
+        },
+        onDismiss = { showSignatureSheet = false },
+      )
+
+      pendingTextNote?.let { draft ->
+        val existingText = (draft.existing?.payload as? AnnotationPayload.TextNote)?.text.orEmpty()
+        TextNoteEditorDialog(
+          initialText = existingText,
+          isEditingExisting = draft.existing != null,
+          onSave = { text ->
+            viewModel.saveTextNoteAnnotation(
+              existing = draft.existing,
+              pageIndex = draft.pageIndex,
+              xNorm = draft.xNorm,
+              yNorm = draft.yNorm,
+              text = text,
+            )
+            pendingTextNote = null
+          },
+          onDelete =
+            draft.existing?.let { existing ->
+              {
+                viewModel.deleteAnnotation(existing)
+                pendingTextNote = null
+              }
+            },
+          onDismiss = { pendingTextNote = null },
+        )
+      }
     }
   }
 }
